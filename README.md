@@ -47,4 +47,4 @@ Turning lock mode off asks for your password.
 ## Limits
 - The lock screen appears just after the app opens (a brief flash is possible); Android has no earlier hook.
 - Someone who can uninstall Latch or boot to safe mode can remove it; there is no device-admin uninstall block in v0.1.
-- Failed attempts back off: 5 s after 3 wrong tries, up to 5 min.
+- Failed attempts back off: 5 s after 3 wrong tries, up to 5 minutes.
