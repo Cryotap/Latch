@@ -14,6 +14,20 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putString("record", v).apply() }
     val hasPassword: Boolean get() = record.isNotEmpty()
 
+    /** Salted hash of the recovery code (the code itself is shown once and never stored). */
+    var recovery: String
+        get() = sp.getString("recovery", "") ?: ""
+        set(v) { sp.edit().putString("recovery", v).apply() }
+    val hasRecovery: Boolean get() = recovery.isNotEmpty()
+
+    var recFailures: Int
+        get() = sp.getInt("rec_failures", 0)
+        set(v) { sp.edit().putInt("rec_failures", v).apply() }
+
+    var recLockedUntil: Long
+        get() = sp.getLong("rec_locked_until", 0L)
+        set(v) { sp.edit().putLong("rec_locked_until", v).apply() }
+
     var lockOn: Boolean
         get() = sp.getBoolean("lock_on", false)
         set(v) { sp.edit().putBoolean("lock_on", v).apply() }

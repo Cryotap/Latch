@@ -9,7 +9,8 @@ The burger menu switches between **Home** (lock mode, usage, auto-lock), **Apps*
 - **Lock mode card** – one switch. Off: nothing is touched. On: protected apps need your password.
 - **Daily usage card** – screen time today (ring), from Android usage access.
 - **Auto-lock card** – optional daily limit (15 min to 12 h). When you pass it, lock mode switches on by itself (once per day).
-- **Security** – change your password and see what is protected.
+- **Security** – change your password, create a recovery code, and see what is protected.
+  - When you first set a password Latch shows a one-time **recovery code** (20 characters). On the lock screen, **Forgot password?** takes that code and lets you pick a new password (and gives you a fresh code). Only a salted hash of the code is stored, and wrong tries back off like passwords. If the code is lost the password can't be reset: Settings is locked too, so you would have to uninstall Latch from the launcher or Play Store.
 - **Remote control card** – optional. Lets another phone running Latch switch this phone's lock mode on, or off with your password. Shows the address to type on the other phone.
 - **Devices card** – phones asking for access appear with Allow / Deny; allowed phones can be revoked any time.
 - **Control another phone card** – add a phone (it is found automatically on the Wi-Fi, or type its address), wait for it to approve you, then Lock / Unlock it from inside the app. No browser or website involved.

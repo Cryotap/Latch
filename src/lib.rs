@@ -180,3 +180,21 @@ pub extern "system" fn Java_com_latch_app_Native_remoteRevoke(mut env: JNIEnv, _
     let id = get(&mut env, &id);
     with_remote(|r| r.revoke(&id));
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_newRecoveryCode(mut env: JNIEnv, _c: JClass) -> jstring {
+    ret(&mut env, &auth::new_recovery_code())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_hashRecovery(mut env: JNIEnv, _c: JClass, code: JString) -> jstring {
+    let code = get(&mut env, &code);
+    ret(&mut env, &auth::hash_recovery(&code))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_verifyRecovery(mut env: JNIEnv, _c: JClass, code: JString, record: JString) -> jboolean {
+    let code = get(&mut env, &code);
+    let record = get(&mut env, &record);
+    jb(auth::verify_recovery(&code, &record))
+}

@@ -508,6 +508,17 @@ class MainActivity : Activity() {
         r1.addView(t1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         r1.addView(pill(this, if (prefs.hasPassword) "Change" else "Set", false) { passwordSheet() })
         secBox.addView(r1)
+        if (prefs.hasPassword) {
+            val r2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(4)) }
+            val t2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            t2.addView(label(this, "Recovery code", 15f, Ui.TEXT, true))
+            t2.addView(label(this, if (prefs.hasRecovery) "Lets you reset a forgotten password" else "Not set. Create one so you can never be locked out", 12f, if (prefs.hasRecovery) Ui.SUB else Ui.WARN))
+            r2.addView(t2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
+            r2.addView(pill(this, if (prefs.hasRecovery) "New code" else "Create", false) {
+                authSheet("Create a recovery code") { showRecoverySheet() }
+            })
+            secBox.addView(r2)
+        }
     }
 
     private fun buildProtectedCard(): View {
@@ -522,6 +533,7 @@ class MainActivity : Activity() {
         line("Locked when you choose", "Every app you switch on under Apps > Lock these.")
         line("Never locked", "System UI, the keyboard, your launcher and the phone / emergency dialer.")
         line("Wrong passwords", "Each wrong try adds a delay, up to 5 minutes.")
+        line("Forgot your password?", "Tap Forgot password on the lock screen and enter your recovery code. Without the code it can't be reset, so keep it safe.")
         c.addView(box)
         return collapsible(c, "protected")
     }
@@ -1162,7 +1174,7 @@ class MainActivity : Activity() {
             0, primary = "Start"
         ),
         GuideStep(
-            "Create your password", "Tap the glowing row, type a password twice and tap Save. You'll need it to open locked apps and to turn Lock mode off.",
+            "Create your password", "Tap the glowing row, type a password twice and tap Save. You'll need it to open locked apps and to turn Lock mode off.\n\nLatch then shows a recovery code. Write it down: it is the only way to reset a forgotten password.",
             0, { setupRows[0] }, { prefs.hasPassword }
         ),
         GuideStep(
@@ -1260,10 +1272,36 @@ class MainActivity : Activity() {
             hideSheet()
             onOk()
         }
+        p.enableForgot { forgotSheet(onOk) }
         pad = p
         box.addView(p)
         showSheet(box)
         p.focusInput()
+    }
+
+    /** Forgot password: reset with the recovery code. Having the code counts as proof, so [onOk] runs afterwards. */
+    private fun forgotSheet(onOk: () -> Unit) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val reset = ResetPad(this, prefs, {
+            hideSheet()
+            renderAll(true)
+            onOk()
+        }, { hideSheet() })
+        box.addView(reset)
+        showSheet(box)
+        reset.focusInput()
+    }
+
+    /** Makes a new recovery code (replacing any old one) and shows it once. */
+    private fun showRecoverySheet() {
+        val code = Native.newRecoveryCode()
+        prefs.recovery = Native.hashRecovery(code)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(RecoveryView(this, code, "Save your recovery code") {
+            hideSheet()
+            renderAll(false)
+        })
+        showSheet(box)
     }
 
     private fun passwordSheet() {
@@ -1298,6 +1336,7 @@ class MainActivity : Activity() {
                     hideSheet()
                     toast("Password saved")
                     renderAll(true)
+                    if (!prefs.hasRecovery) showRecoverySheet()
                 }
             }
         }

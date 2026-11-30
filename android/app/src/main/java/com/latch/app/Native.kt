@@ -7,6 +7,10 @@ object Native {
     /** Returns a salted PBKDF2 record to store; the password itself is never stored. */
     @JvmStatic external fun hashPassword(pw: String): String
     @JvmStatic external fun verifyPassword(pw: String, record: String): Boolean
+    /** New random recovery code, shown to the person once (XXXXX-XXXXX-XXXXX-XXXXX). */
+    @JvmStatic external fun newRecoveryCode(): String
+    @JvmStatic external fun hashRecovery(code: String): String
+    @JvmStatic external fun verifyRecovery(code: String, record: String): Boolean
     /** Milliseconds to refuse attempts after this many wrong tries in a row. */
     @JvmStatic external fun lockoutMs(failures: Int): Long
 

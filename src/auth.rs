@@ -61,6 +61,34 @@ pub fn verify(password: &str, record: &str) -> bool {
     ct_eq(&pbkdf2_32(password.as_bytes(), &salt, iters), &want)
 }
 
+const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/// 20 random characters (100 bits) from an alphabet without look-alikes, shown as XXXXX-XXXXX-XXXXX-XXXXX.
+pub fn new_recovery_code() -> String {
+    let mut bytes = [0u8; 32];
+    bytes[..16].copy_from_slice(&random_salt());
+    bytes[16..].copy_from_slice(&random_salt());
+    let chars: Vec<char> = bytes[..20].iter().map(|b| CODE_ALPHABET[(*b & 31) as usize] as char).collect();
+    chars.chunks(5).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
+}
+
+/// Upper-cases and drops spaces, dashes and anything not in the code alphabet.
+pub fn normalize_code(s: &str) -> String {
+    s.chars()
+        .map(|c| c.to_ascii_uppercase())
+        .filter(|c| c.is_ascii() && CODE_ALPHABET.contains(&(*c as u8)))
+        .collect()
+}
+
+pub fn hash_recovery(code: &str) -> String {
+    new_record(&normalize_code(code))
+}
+
+pub fn verify_recovery(code: &str, record: &str) -> bool {
+    let n = normalize_code(code);
+    n.len() == 20 && verify(&n, record)
+}
+
 /// How long to refuse attempts after `failures` wrong tries in a row.
 pub fn lockout_ms(failures: u32) -> u64 {
     match failures {
@@ -96,6 +124,26 @@ mod tests {
         assert!(!verify("x", "v1$0$00$00"));
         assert!(!verify("x", "v2$1$00$00"));
         assert!(!verify("x", "v1$1$zz$00"));
+    }
+
+    #[test]
+    fn recovery_code_format() {
+        let c = new_recovery_code();
+        assert_eq!(c.len(), 23);
+        assert_eq!(c.matches('-').count(), 3);
+        assert_eq!(normalize_code(&c).len(), 20);
+        assert_ne!(c, new_recovery_code());
+    }
+
+    #[test]
+    fn recovery_verifies_loosely_typed_codes() {
+        let c = new_recovery_code();
+        let rec = hash_recovery(&c);
+        assert!(verify_recovery(&c, &rec));
+        assert!(verify_recovery(&c.to_lowercase().replace('-', " "), &rec));
+        assert!(!verify_recovery("AAAAA-AAAAA-AAAAA-AAAAA", &rec));
+        assert!(!verify_recovery("", &rec));
+        assert!(!verify_recovery(&c[..10], &rec));
     }
 
     #[test]

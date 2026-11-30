@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -26,6 +27,7 @@ class LockActivity : Activity() {
     private lateinit var sub: TextView
     private var target = ""
     private var done = false
+    private var resetView: View? = null
     private var focused = false
     private lateinit var content: LinearLayout
 
@@ -63,6 +65,7 @@ class LockActivity : Activity() {
             }
         )
         pad = LockPad(this, prefs) { unlocked() }
+        pad.enableForgot { showReset() }
         content.addView(pad, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
         val notNow = label(this, "Not now", 15f, Ui.SUB).apply {
             setPadding(dp(18), dp(14), dp(18), dp(14))
@@ -110,6 +113,23 @@ class LockActivity : Activity() {
             focused = true
             pad.focusInput()
         }
+    }
+
+    /** Swap the password box for the recovery-code form (and back). */
+    private fun showReset() {
+        val i = content.indexOfChild(pad)
+        if (i < 0) return
+        content.removeView(pad)
+        val reset = ResetPad(this, prefs, { unlocked() }, {
+            val rv = resetView
+            val at = if (rv != null) content.indexOfChild(rv) else -1
+            if (rv != null) content.removeView(rv)
+            content.addView(pad, if (at < 0) i else at, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
+            pad.focusInput()
+        })
+        resetView = reset
+        content.addView(reset, i, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
+        reset.focusInput()
     }
 
     private fun unlocked() {
