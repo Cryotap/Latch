@@ -85,6 +85,7 @@ class Guide(
     private val ui = Handler(Looper.getMainLooper())
     private var index = -1
     private var manual = false
+    private var lastIns = IntArray(4)
     private val ring = Ring(ctx) { steps.getOrNull(index)?.target?.invoke() }
     private val card = LinearLayout(ctx)
     private val counter = label(ctx, "", 12f, Ui.ACCENT, true)
@@ -143,6 +144,7 @@ class Guide(
 
     private fun placeCard(bottom: Boolean) {
         val i = insets()
+        lastIns = i.copyOf()
         val lp = card.layoutParams as LayoutParams
         val g = if (bottom) Gravity.BOTTOM else Gravity.TOP
         lp.gravity = g
@@ -187,6 +189,8 @@ class Guide(
 
     private fun poll() {
         val s = steps.getOrNull(index) ?: return
+        // System bar sizes can arrive after the guide starts: keep the card clear of them.
+        if (!insets().contentEquals(lastIns)) placeCard((card.layoutParams as LayoutParams).gravity == Gravity.BOTTOM)
         if (!manual && s.done?.invoke() == true) {
             go(index + 1)
             return

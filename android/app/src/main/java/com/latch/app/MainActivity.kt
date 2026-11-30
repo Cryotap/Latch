@@ -263,6 +263,7 @@ class MainActivity : Activity() {
         }
         setupCard.animate().cancel()
         setupCard.alpha = 1f
+        setupCard.translationY = 0f
         setupCard.visibility = View.VISIBLE
         setupCard.removeAllViews()
         setupCard.addView(label(this, "Finish setting up", 17f, Ui.TEXT, true))
@@ -1234,7 +1235,12 @@ class MainActivity : Activity() {
         }
         val handle = View(this).apply { background = roundRect(this@MainActivity, 0x33FFFFFF, 3) }
         panel.addView(handle, LinearLayout.LayoutParams(dp(40), dp(5)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(18) })
-        panel.addView(content)
+        val sv = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        sv.addView(content)
+        panel.addView(sv)
         scrim.addView(panel, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
         root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         scrim.animate().alpha(1f).setDuration(200).start()

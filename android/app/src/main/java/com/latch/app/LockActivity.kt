@@ -11,6 +11,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -47,6 +48,11 @@ class LockActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(dp(28), dp(28), dp(28), dp(28))
         }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
         icon = ImageView(this).apply {
             background = roundRect(this@LockActivity, Ui.CARD2, 22, Ui.HAIR)
             setPadding(dp(14), dp(14), dp(14), dp(14))
@@ -75,9 +81,11 @@ class LockActivity : Activity() {
             notNow,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
         )
-        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        scroll.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
-        root.watchInsets { l, t, r, bt -> content.setPadding(dp(28) + l, dp(28) + t, dp(28) + r, dp(28) + bt) }
+        // The scroll area itself shrinks above the keyboard / bars, so tall forms can always be scrolled into view.
+        root.watchInsets { l, t, r, bt -> scroll.setPadding(l, t, r, bt) }
         content.enter(0)
         load(intent)
     }
