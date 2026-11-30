@@ -19,11 +19,6 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("lock_on", false)
         set(v) { sp.edit().putBoolean("lock_on", v).apply() }
 
-    /** false: the list is the apps that stay open (everything else locks). true: the list is the apps to lock. */
-    var onlyListed: Boolean
-        get() = sp.getBoolean("only_listed", false)
-        set(v) { sp.edit().putBoolean("only_listed", v).apply() }
-
     private fun getSet(key: String): Set<String> =
         (sp.getString(key, "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
 
@@ -31,9 +26,9 @@ class Prefs(ctx: Context) {
         sp.edit().putString(key, s.joinToString("\n")).apply()
     }
 
-    /** Each mode keeps its own list so switching modes never silently flips what is locked. */
-    fun list(): Set<String> = getSet(if (onlyListed) "list_lock" else "list_open")
-    fun setList(s: Set<String>) = putSet(if (onlyListed) "list_lock" else "list_open", s)
+    /** The apps that are locked while lock mode is on. Every other app stays open. */
+    fun list(): Set<String> = getSet("list_lock")
+    fun setList(s: Set<String>) = putSet("list_lock", s)
 
     var autoOn: Boolean
         get() = sp.getBoolean("auto_on", false)

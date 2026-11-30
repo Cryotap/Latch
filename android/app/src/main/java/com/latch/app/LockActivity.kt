@@ -15,6 +15,11 @@ import android.widget.TextView
 
 /** Full-screen password / fingerprint prompt shown on top of a locked app. */
 class LockActivity : Activity() {
+    companion object {
+        /** The app this lock screen is currently covering, so the service never stacks a second one. */
+        @Volatile var showingFor: String? = null
+    }
+
     private lateinit var prefs: Prefs
     private lateinit var pad: LockPad
     private lateinit var icon: ImageView
@@ -76,6 +81,7 @@ class LockActivity : Activity() {
 
     private fun load(i: Intent?) {
         target = i?.getStringExtra("pkg") ?: ""
+        showingFor = target
         var name = "this app"
         try {
             val pm = packageManager
@@ -93,6 +99,8 @@ class LockActivity : Activity() {
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
         setIntent(i)
+        // Same app asking again (duplicate window events): keep the current prompt, never start another.
+        if (i.getStringExtra("pkg") == target) return
         load(i)
         if (!done) startBioOnce()
     }
@@ -109,6 +117,7 @@ class LockActivity : Activity() {
     }
 
     private fun unlocked() {
+        if (done) return
         done = true
         Native.markUnlocked(target)
         finish()
@@ -138,6 +147,7 @@ class LockActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (showingFor == target) showingFor = null
         pad.release()
         super.onDestroy()
     }

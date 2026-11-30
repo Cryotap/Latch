@@ -70,6 +70,7 @@ class GuardService : AccessibilityService() {
     }
 
     private fun showLock(pkg: String) {
+        if (LockActivity.showingFor == pkg) return
         try {
             val i = Intent(this, LockActivity::class.java)
                 .putExtra("pkg", pkg)

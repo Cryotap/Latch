@@ -64,6 +64,8 @@ class MainActivity : Activity() {
     private var apps: List<AppEntry> = emptyList()
     private val rows = ArrayList<AppRow>()
     private var usedMs = 0L
+    private var showLocked = true
+    private var query = ""
 
     // bottom sheet
     private var sheet: FrameLayout? = null
@@ -480,8 +482,8 @@ class MainActivity : Activity() {
             background = roundRect(this@MainActivity, 0x14FFFFFF, 16)
             setPadding(dp(4), dp(4), dp(4), dp(4))
         }
-        segOpen = segment("Keep open") { setMode(false) }
-        segLock = segment("Lock these") { setMode(true) }
+        segOpen = segment("Keep open") { setTab(false) }
+        segLock = segment("Lock these") { setTab(true) }
         seg.addView(segOpen, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         seg.addView(segLock, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         c.addView(seg, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
@@ -493,7 +495,10 @@ class MainActivity : Activity() {
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) = filterRows(s?.toString() ?: "")
+            override fun afterTextChanged(s: Editable?) {
+                query = s?.toString() ?: ""
+                applyFilter()
+            }
         })
         c.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
 
@@ -510,30 +515,24 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun setMode(onlyListed: Boolean) {
-        if (prefs.onlyListed == onlyListed) return
-        prefs.onlyListed = onlyListed
-        Guardian.sync(this)
+    private fun setTab(locked: Boolean) {
+        if (showLocked == locked) return
+        showLocked = locked
         renderMode()
-        syncRows()
-        renderCount()
-        renderLock(false)
+        applyFilter()
     }
 
     private fun renderMode() {
-        val lock = prefs.onlyListed
+        val lock = showLocked
         segOpen.background = if (!lock) gradientRect(this, Ui.ACCENT, Ui.ACCENT2, 12) else null
         segLock.background = if (lock) gradientRect(this, Ui.ACCENT, Ui.ACCENT2, 12) else null
         segOpen.setTextColor(if (!lock) 0xFFFFFFFF.toInt() else Ui.SUB)
         segLock.setTextColor(if (lock) 0xFFFFFFFF.toInt() else Ui.SUB)
-        modeHint.text = if (lock) "Only the apps you switch on here are locked. Everything else stays open."
-        else "Every app is locked in lock mode, except the ones you switch on here."
+        modeHint.text = if (lock) "Switch on the apps to lock. Every other app stays open."
+        else "Apps that are not locked. To lock one, switch it on under Lock these."
     }
 
-    private fun subFor(selected: Boolean): String {
-        val locked = if (prefs.onlyListed) selected else !selected
-        return if (locked) "Locked" else "Open"
-    }
+    private fun subFor(selected: Boolean): String = if (selected) "Locked" else "Open"
 
     private fun buildRows() {
         appsBox.removeAllViews()
@@ -557,7 +556,7 @@ class MainActivity : Activity() {
             tg.set(a.pkg in sel, false)
             view.addView(tg)
             val row = AppRow(a, view, tg, sub)
-            val flip = { toggleApp(row, !tg.checked) }
+            val flip = { if (showLocked) toggleApp(row, !tg.checked) }
             tg.onToggle = { flip() }
             view.setOnClickListener { flip() }
             appsBox.addView(view)
@@ -568,6 +567,7 @@ class MainActivity : Activity() {
             }
         }
         if (apps.isEmpty()) appsBox.addView(label(this, "No apps found", 14f, Ui.SUB))
+        applyFilter()
     }
 
     private fun toggleApp(row: AppRow, want: Boolean) {
@@ -581,25 +581,23 @@ class MainActivity : Activity() {
         renderLock(false)
     }
 
-    private fun syncRows() {
+    /** Lock these: every app with a switch. Keep open: only unlocked apps, read-only (no switch). */
+    private fun applyFilter() {
+        val needle = query.trim().lowercase()
         val sel = prefs.list()
         for (r in rows) {
-            val on = r.app.pkg in sel
-            r.toggle.set(on, true)
-            r.sub.text = subFor(on)
+            val locked = r.app.pkg in sel
+            val match = needle.isEmpty() || r.app.label.lowercase().contains(needle)
+            r.view.visibility = if (match && (showLocked || !locked)) View.VISIBLE else View.GONE
+            r.toggle.visibility = if (showLocked) View.VISIBLE else View.GONE
+            r.view.isClickable = showLocked
         }
-    }
-
-    private fun filterRows(q: String) {
-        val needle = q.trim().lowercase()
-        for (r in rows) r.view.visibility = if (needle.isEmpty() || r.app.label.lowercase().contains(needle)) View.VISIBLE else View.GONE
     }
 
     private fun renderCount() {
         if (!::countText.isInitialized) return
-        val sel = prefs.list().size
         val locked = lockedNow()
-        countText.text = if (prefs.onlyListed) "$sel locked" else "$sel open, $locked locked"
+        countText.text = "$locked locked, ${apps.size - locked} open"
     }
 
     // ---------- bottom sheet ----------

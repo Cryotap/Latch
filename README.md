@@ -8,11 +8,9 @@ Rust core + a thin Kotlin shell. No Android Studio, not a PWA, no third-party li
 - **Daily usage card** – screen time today (ring), from Android usage access.
 - **Auto-lock card** – optional daily limit (15 min to 12 h). When you pass it, lock mode switches on by itself (once per day).
 - **Security card** – change password, fingerprint on/off.
-- **Apps card (bottom)** – choose the list. Two modes:
-  - *Keep open*: everything is locked except the apps you switch on.
-  - *Lock these*: only the apps you switch on are locked.
-  Each mode remembers its own list.
+- **Apps card (bottom)** – *Lock these* lists every app with a switch; *Keep open* lists only the unlocked apps, read-only.
 
+Only apps switched on under *Lock these* are locked; every other app stays open.
 Always protected while lock mode is on: Latch itself and Settings (so it can't just be switched off).
 Never locked: system UI, keyboard, launchers, phone/emergency dialer.
 Turning lock mode off asks for your password or fingerprint.

@@ -61,7 +61,7 @@ object Guardian {
         val p = Prefs(ctx)
         compute(ctx)
         Native.configure(
-            p.lockOn, p.onlyListed, p.list().joinToString("\n"),
+            p.lockOn, true, p.list().joinToString("\n"),
             exempt.joinToString("\n"), home.joinToString("\n"), always.joinToString("\n")
         )
     }
