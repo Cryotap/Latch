@@ -77,6 +77,15 @@ class MainActivity : Activity() {
     private lateinit var phonesBox: LinearLayout
     private val phoneState = HashMap<String, String>()
     private var discovery: Discovery? = null
+    private lateinit var content: LinearLayout
+    private lateinit var titleView: TextView
+    private var sections: List<LinearLayout> = emptyList()
+    private var section = 0
+    private var drawer: FrameLayout? = null
+    private var drawerPanel: LinearLayout? = null
+    private var tutorialView: View? = null
+    private val sectionNames = listOf("Home", "Apps", "Remote", "Security")
+    private val sectionIcons = listOf(R.drawable.ic_home, R.drawable.ic_apps, R.drawable.ic_wifi, R.drawable.ic_shield)
     @Volatile private var connecting = false
     @Volatile private var cancelConnect = false
     private var usedMs = 0L
@@ -110,31 +119,56 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         root.setBackgroundColor(Ui.BG)
+        content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // top bar: burger + section title
+        val bar = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(6))
+        }
+        val burger = FrameLayout(this).apply {
+            background = roundRect(this@MainActivity, 0x14FFFFFF, 14)
+            isClickable = true
+            setOnClickListener { openDrawer() }
+            pressFx()
+        }
+        burger.addView(iconView(this, R.drawable.ic_menu, Ui.TEXT), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        bar.addView(burger, LinearLayout.LayoutParams(dp(46), dp(46)))
+        titleView = label(this, "Home", 26f, Ui.TEXT, true)
+        bar.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
+        content.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         scroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
         }
         col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        content.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         root.watchInsets { l, t, r, bt ->
             insetL = l; insetT = t; insetR = r; insetB = bt
-            col.setPadding(dp(18) + l, dp(20) + t, dp(18) + r, dp(40) + bt)
+            content.setPadding(l, t, r, 0)
+            col.setPadding(dp(18), dp(10), dp(18), dp(40) + bt)
             sheetPanel?.setPadding(dp(22) + l, dp(14), dp(22) + r, dp(26) + bt)
+            drawerPanel?.setPadding(dp(18) + l, dp(22) + t, dp(18), dp(18) + bt)
         }
 
-        var idx = 0
-        buildHeader().also { col.addView(it, lp(bottom = 18)); it.enter(idx++) }
-        buildSetupCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildLockCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildUsageCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildAutoCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildSecurityCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildRemoteCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildDevicesCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildPhonesCard().also { col.addView(it, lp()); it.enter(idx++) }
-        buildAppsCard().also { col.addView(it, lp()); it.enter(idx++) }
+        // sections
+        fun sec(vararg cards: View): LinearLayout {
+            val s = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            for (c in cards) s.addView(c, lp())
+            return s
+        }
+        sections = listOf(
+            sec(buildSetupCard(), buildLockCard(), buildUsageCard(), buildAutoCard()),
+            sec(buildAppsCard()),
+            sec(buildRemoteCard(), buildDevicesCard(), buildPhonesCard()),
+            sec(buildSecurityCard(), buildProtectedCard())
+        )
+        showSection(0, true)
+        if (!prefs.tutorialDone) showTutorial()
 
         io.execute {
             val list = Guardian.launchableApps(this)
@@ -166,13 +200,18 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        pad?.release()
         super.onDestroy()
     }
 
     @Suppress("OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
-        if (sheet != null) hideSheet() else super.onBackPressed()
+        when {
+            tutorialView != null -> closeTutorial()
+            drawer != null -> closeDrawer()
+            sheet != null -> hideSheet()
+            section != 0 -> showSection(0, true)
+            else -> super.onBackPressed()
+        }
     }
 
     // ---------- layout helpers ----------
@@ -200,20 +239,6 @@ class MainActivity : Activity() {
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
-
-    // ---------- header ----------
-
-    private fun buildHeader(): View {
-        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val logo = FrameLayout(this).apply { background = gradientRect(this@MainActivity, Ui.ACCENT, Ui.ACCENT2, 16) }
-        logo.addView(iconView(this, R.drawable.ic_lock, 0xFFFFFFFF.toInt()), FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
-        row.addView(logo, LinearLayout.LayoutParams(dp(46), dp(46)))
-        val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        t.addView(label(this, "Latch", 28f, Ui.TEXT, true))
-        t.addView(label(this, "Your apps, behind a lock", 14f, Ui.SUB))
-        row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(14) })
-        return row
-    }
 
     // ---------- setup ----------
 
@@ -474,33 +499,29 @@ class MainActivity : Activity() {
     private fun renderSecurity() {
         if (!::secBox.isInitialized) return
         secBox.removeAllViews()
-        // password row
-        val r1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10)) }
+        val r1 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(4)) }
         val t1 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         t1.addView(label(this, "Password", 15f, Ui.TEXT, true))
-        t1.addView(label(this, if (prefs.hasPassword) "Required to unlock apps" else "Not set yet", 12f, Ui.SUB))
-        r1.addView(t1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        t1.addView(label(this, if (prefs.hasPassword) "Required to open locked apps and turn Lock mode off" else "Not set yet", 12f, Ui.SUB))
+        r1.addView(t1, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(10) })
         r1.addView(pill(this, if (prefs.hasPassword) "Change" else "Set", false) { passwordSheet() })
         secBox.addView(r1)
-        // fingerprint row
-        val bio = Bio.available(this)
-        val r2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(4)) }
-        val t2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        t2.addView(label(this, "Fingerprint", 15f, Ui.TEXT, true))
-        t2.addView(label(this, if (bio) "Unlock with your thumbprint too" else "Add a fingerprint in system settings first", 12f, Ui.SUB))
-        r2.addView(t2, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val tg = ToggleView(this)
-        tg.set(prefs.biometric && bio, false)
-        tg.alpha = if (bio) 1f else 0.4f
-        tg.onToggle = { want ->
-            if (!bio) toast("No fingerprint enrolled on this phone")
-            else {
-                prefs.biometric = want
-                tg.set(want, true)
-            }
+    }
+
+    private fun buildProtectedCard(): View {
+        val c = card()
+        c.addView(titleRow(R.drawable.ic_shield, "What is protected"))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun line(head: String, text: String) {
+            box.addView(label(this, head, 14f, Ui.TEXT, true), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            box.addView(label(this, text, 13f, Ui.SUB))
         }
-        r2.addView(tg)
-        secBox.addView(r2)
+        line("Always locked in Lock mode", "Latch and Settings, so nobody can just switch the lock off.")
+        line("Locked when you choose", "Every app you switch on under Apps > Lock these.")
+        line("Never locked", "System UI, the keyboard, your launcher and the phone / emergency dialer.")
+        line("Wrong passwords", "Each wrong try adds a delay, up to 5 minutes.")
+        c.addView(box)
+        return collapsible(c, "protected")
     }
 
     // ---------- apps card ----------
@@ -1039,6 +1060,116 @@ class MainActivity : Activity() {
         discovery = Discovery(this) { list -> renderNear(list) }.also { it.start() }
     }
 
+    // ---------- sections + menu ----------
+
+    private fun showSection(i: Int, animate: Boolean) {
+        section = i
+        titleView.text = sectionNames[i]
+        col.removeAllViews()
+        val s = sections[i]
+        col.addView(s, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        scroll.scrollTo(0, 0)
+        for (k in 0 until s.childCount) {
+            val v = s.getChildAt(k)
+            if (animate) v.enter(k) else {
+                v.alpha = 1f
+                v.translationY = 0f
+            }
+        }
+    }
+
+    private fun openDrawer() {
+        if (drawer != null) return
+        val w = dp(290)
+        val scrim = FrameLayout(this).apply {
+            setBackgroundColor(0xB0000000.toInt())
+            alpha = 0f
+            isClickable = true
+            setOnClickListener { closeDrawer() }
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = SideDrawable.make(this@MainActivity)
+            setPadding(dp(18) + insetL, dp(22) + insetT, dp(18), dp(18) + insetB)
+            isClickable = true
+        }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val logo = FrameLayout(this).apply { background = gradientRect(this@MainActivity, Ui.ACCENT, Ui.ACCENT2, 14) }
+        logo.addView(iconView(this, R.drawable.ic_lock, 0xFFFFFFFF.toInt()), FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
+        head.addView(logo, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ht.addView(label(this, "Latch", 22f, Ui.TEXT, true))
+        ht.addView(label(this, "Your apps, behind a lock", 12f, Ui.SUB))
+        head.addView(ht, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
+        panel.addView(head, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(22) })
+
+        fun item(icon: Int, text: String, selected: Boolean, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                if (selected) background = gradientRect(this@MainActivity, Ui.ACCENT, Ui.ACCENT2, 16)
+                isClickable = true
+                setOnClickListener { onClick() }
+                pressFx()
+            }
+            row.addView(iconView(this, icon, if (selected) 0xFFFFFFFF.toInt() else Ui.SUB), LinearLayout.LayoutParams(dp(22), dp(22)))
+            row.addView(
+                label(this, text, 16f, if (selected) 0xFFFFFFFF.toInt() else Ui.TEXT, true),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(16) }
+            )
+            panel.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+        for (i in sectionNames.indices) {
+            item(sectionIcons[i], sectionNames[i], i == section) {
+                closeDrawer()
+                if (i != section) showSection(i, true)
+            }
+        }
+        panel.addView(View(this).apply { setBackgroundColor(Ui.HAIR) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(10); bottomMargin = dp(16) })
+        item(R.drawable.ic_help, "How to use", false) {
+            closeDrawer()
+            showTutorial()
+        }
+        panel.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        val ver = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        panel.addView(label(this, "Latch v$ver", 12f, Ui.SUB))
+
+        scrim.addView(panel, FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START))
+        root.addView(scrim, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        scrim.animate().alpha(1f).setDuration(200).start()
+        panel.translationX = -w.toFloat()
+        panel.animate().translationX(0f).setDuration(260).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        drawer = scrim
+        drawerPanel = panel
+    }
+
+    private fun closeDrawer() {
+        val s = drawer ?: return
+        val p = drawerPanel
+        drawer = null
+        drawerPanel = null
+        p?.animate()?.translationX(-dp(290).toFloat())?.setDuration(200)?.start()
+        s.animate().alpha(0f).setDuration(200).withEndAction { root.removeView(s) }.start()
+    }
+
+    // ---------- tutorial ----------
+
+    private fun showTutorial() {
+        if (tutorialView != null) return
+        val v = Tutorial(this) { closeTutorial() }.build()
+        v.alpha = 0f
+        root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        v.animate().alpha(1f).setDuration(300).start()
+        tutorialView = v
+    }
+
+    private fun closeTutorial() {
+        val v = tutorialView ?: return
+        tutorialView = null
+        prefs.tutorialDone = true
+        v.animate().alpha(0f).setDuration(220).withEndAction { root.removeView(v) }.start()
+    }
+
     // ---------- bottom sheet ----------
 
     private fun showSheet(content: View) {
@@ -1075,7 +1206,6 @@ class MainActivity : Activity() {
         sheet = null
         sheetPanel = null
         s.hideKeyboard()
-        pad?.release()
         pad = null
         if (animate) s.animate().alpha(0f).setDuration(180).withEndAction { root.removeView(s) }.start()
         else root.removeView(s)
@@ -1099,7 +1229,7 @@ class MainActivity : Activity() {
         pad = p
         box.addView(p)
         showSheet(box)
-        if (prefs.biometric) p.startBio(title, "Touch the fingerprint sensor") else p.focusInput()
+        p.focusInput()
     }
 
     private fun passwordSheet() {
@@ -1155,6 +1285,15 @@ class MainActivity : Activity() {
         renderPhones()
         renderCount()
     }
+}
+
+private object SideDrawable {
+    fun make(ctx: android.content.Context): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(Ui.CARD)
+            val r = ctx.dpf(28f)
+            cornerRadii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+        }
 }
 
 private object GradientDrawableTop {

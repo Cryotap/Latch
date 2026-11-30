@@ -14,10 +14,6 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putString("record", v).apply() }
     val hasPassword: Boolean get() = record.isNotEmpty()
 
-    var biometric: Boolean
-        get() = sp.getBoolean("bio", false)
-        set(v) { sp.edit().putBoolean("bio", v).apply() }
-
     var lockOn: Boolean
         get() = sp.getBoolean("lock_on", false)
         set(v) { sp.edit().putBoolean("lock_on", v).apply() }
@@ -75,4 +71,8 @@ class Prefs(ctx: Context) {
     fun setPhones(l: List<Phone>) {
         sp.edit().putString("phones", l.joinToString("\n") { "${it.name}\t${it.addr}\t${it.token}" }).apply()
     }
+
+    var tutorialDone: Boolean
+        get() = sp.getBoolean("tutorial_done", false)
+        set(v) { sp.edit().putBoolean("tutorial_done", v).apply() }
 }

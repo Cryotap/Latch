@@ -1,13 +1,15 @@
 # Latch
 
-Lock your apps behind a password or fingerprint, only while **Lock mode** is on.
+Lock your apps behind a password, only while **Lock mode** is on.
 Rust core + a thin Kotlin shell. No Android Studio, not a PWA, no third-party libraries in the APK.
 
 ## What it does
-- **Lock mode card** – one switch. Off: nothing is touched. On: protected apps need your password or fingerprint.
+The burger menu switches between **Home** (lock mode, usage, auto-lock), **Apps**, **Remote** (remote control, devices, control another phone) and **Security**. A short tutorial runs on first open and is always available under *How to use*.
+
+- **Lock mode card** – one switch. Off: nothing is touched. On: protected apps need your password.
 - **Daily usage card** – screen time today (ring), from Android usage access.
 - **Auto-lock card** – optional daily limit (15 min to 12 h). When you pass it, lock mode switches on by itself (once per day).
-- **Security card** – change password, fingerprint on/off.
+- **Security** – change your password and see what is protected.
 - **Remote control card** – optional. Lets another phone running Latch switch this phone's lock mode on, or off with your password. Shows the address to type on the other phone.
 - **Devices card** – phones asking for access appear with Allow / Deny; allowed phones can be revoked any time.
 - **Control another phone card** – add a phone (it is found automatically on the Wi-Fi, or type its address), wait for it to approve you, then Lock / Unlock it from inside the app. No browser or website involved.
@@ -17,7 +19,7 @@ Rust core + a thin Kotlin shell. No Android Studio, not a PWA, no third-party li
 Only apps switched on under *Lock these* are locked; every other app stays open.
 Always protected while lock mode is on: Latch itself and Settings (so it can't just be switched off).
 Never locked: system UI, keyboard, launchers, phone/emergency dialer.
-Turning lock mode off asks for your password or fingerprint.
+Turning lock mode off asks for your password.
 
 ## Build without Android Studio
 1. Push this folder to a GitHub repo.

@@ -13,7 +13,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Full-screen password / fingerprint prompt shown on top of a locked app. */
+/** Full-screen password prompt shown on top of a locked app. */
 class LockActivity : Activity() {
     companion object {
         /** The app this lock screen is currently covering, so the service never stacks a second one. */
@@ -26,7 +26,7 @@ class LockActivity : Activity() {
     private lateinit var sub: TextView
     private var target = ""
     private var done = false
-    private var bioTried = false
+    private var focused = false
     private lateinit var content: LinearLayout
 
     override fun onCreate(b: Bundle?) {
@@ -93,27 +93,23 @@ class LockActivity : Activity() {
             icon.setColorFilter(Ui.ACCENT)
         }
         sub.text = "Enter your password to open $name"
-        bioTried = false
     }
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
         setIntent(i)
-        // Same app asking again (duplicate window events): keep the current prompt, never start another.
+        // Same app asking again (duplicate window events): keep the current screen.
         if (i.getStringExtra("pkg") == target) return
         load(i)
-        if (!done) startBioOnce()
+        focused = false
     }
 
     override fun onResume() {
         super.onResume()
-        startBioOnce()
-    }
-
-    private fun startBioOnce() {
-        if (bioTried) return
-        bioTried = true
-        if (prefs.biometric) pad.startBio("Unlock", "Touch the fingerprint sensor") else pad.focusInput()
+        if (!focused) {
+            focused = true
+            pad.focusInput()
+        }
     }
 
     private fun unlocked() {
@@ -139,16 +135,12 @@ class LockActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        // Leaving the lock screen any other way (Home, recents) ends it; the fingerprint dialog is not "leaving".
-        if (!isChangingConfigurations && !done && !pad.bioActive) {
-            pad.release()
-            finish()
-        }
+        // Leaving the lock screen any other way (Home, recents) ends it.
+        if (!isChangingConfigurations && !done) finish()
     }
 
     override fun onDestroy() {
         if (showingFor == target) showingFor = null
-        pad.release()
         super.onDestroy()
     }
 }
