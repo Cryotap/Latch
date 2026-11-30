@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     private lateinit var devBox: LinearLayout
     private lateinit var phonesBox: LinearLayout
     private val phoneState = HashMap<String, String>()
+    private var discovery: Discovery? = null
     @Volatile private var connecting = false
     @Volatile private var cancelConnect = false
     private var usedMs = 0L
@@ -796,8 +797,8 @@ class MainActivity : Activity() {
             devBox.addView(
                 label(
                     this,
-                    if (prefs.remoteOn) "No phones yet. On the other phone open Latch, go to Control another phone and add this address."
-                    else "Turn on Remote control, then add this phone's address from Latch on the other phone.",
+                    if (prefs.remoteOn) "No phones yet. On the other phone open Latch, go to Control another phone and tap Add a phone."
+                    else "Turn on Remote control, then tap Add a phone in Latch on the other phone.",
                     13f, Ui.SUB
                 ),
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
@@ -869,7 +870,7 @@ class MainActivity : Activity() {
         phonesBox.removeAllViews()
         val list = prefs.phones()
         if (list.isEmpty()) {
-            phonesBox.addView(label(this, "No phones added. On the other phone turn on Remote control, then add its address here.", 13f, Ui.SUB))
+            phonesBox.addView(label(this, "No phones added. On the other phone turn on Remote control, then tap Add a phone.", 13f, Ui.SUB))
             return
         }
         for (p in list) {
@@ -949,24 +950,14 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(label(this, "Add a phone", 22f, Ui.TEXT, true))
         box.addView(
-            label(this, "On the other phone open Latch, switch on Remote control and type the address it shows.", 14f, Ui.SUB),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(16) }
+            label(this, "Phones on your Wi-Fi with Remote control switched on show up below. Tap one to ask for access.", 14f, Ui.SUB),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(14) }
         )
-        val addr = field(this, "Address, e.g. 192.168.1.20", false)
-        val name = field(this, "Name (optional)", false)
+        val nearBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val status = label(this, "", 13f, Ui.SUB)
-        val gap = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) } }
-        box.addView(addr, gap())
-        box.addView(name, gap())
-        box.addView(status)
-        box.addView(pill(this, "Ask for access", true) {
-            if (connecting) return@pill
-            val a = addr.text.toString().trim()
-            if (a.isEmpty()) {
-                status.text = "Enter the address first."
-                return@pill
-            }
-            val nm = name.text.toString().trim().replace(Regex("[\\t\\r\\n]"), " ").ifEmpty { a }
+
+        fun ask(a: String, nm: String) {
+            if (connecting) return
             connecting = true
             cancelConnect = false
             status.setTextColor(Ui.SUB)
@@ -1000,9 +991,52 @@ class MainActivity : Activity() {
                     }
                 }
             }.start()
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        }
+
+        fun renderNear(list: List<Found>) {
+            nearBox.removeAllViews()
+            if (list.isEmpty()) {
+                nearBox.addView(label(this, "Looking for phones...", 13f, Ui.SUB))
+                return
+            }
+            for (f in list) {
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = roundRect(this@MainActivity, 0x14FFFFFF, 16)
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    isClickable = true
+                    pressFx()
+                    setOnClickListener { ask(f.addr, f.name.removePrefix("Latch ").ifEmpty { f.name }) }
+                }
+                val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                tx.addView(label(this, f.name, 15f, Ui.TEXT, true))
+                tx.addView(label(this, f.addr, 12f, Ui.SUB))
+                row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(iconView(this, R.drawable.ic_chevron, Ui.SUB), LinearLayout.LayoutParams(dp(22), dp(22)))
+                nearBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            }
+        }
+        renderNear(emptyList())
+        box.addView(nearBox)
+
+        box.addView(
+            label(this, "Not showing up? Type its address instead.", 13f, Ui.SUB),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); bottomMargin = dp(8) }
+        )
+        val addr = field(this, "Address, e.g. 192.168.1.20", false).apply { textSize = 15f }
+        box.addView(addr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        box.addView(status)
+        box.addView(pill(this, "Ask for access", false) {
+            val a = addr.text.toString().trim()
+            if (a.isEmpty()) {
+                status.setTextColor(Ui.BAD)
+                status.text = "Tap a phone above or enter an address."
+            } else {
+                ask(a, a)
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
         showSheet(box)
-        addr.requestFocus()
+        discovery = Discovery(this) { list -> renderNear(list) }.also { it.start() }
     }
 
     // ---------- bottom sheet ----------
@@ -1035,6 +1069,8 @@ class MainActivity : Activity() {
 
     private fun hideSheet(animate: Boolean = true) {
         cancelConnect = true
+        discovery?.stop()
+        discovery = null
         val s = sheet ?: return
         sheet = null
         sheetPanel = null
