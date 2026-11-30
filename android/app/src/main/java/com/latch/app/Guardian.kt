@@ -56,10 +56,18 @@ object Guardian {
     }
 
     /** Pushes the saved settings into the Rust core. Safe to call any time, from any thread. */
+    @Volatile private var remoteLoaded = false
+
     @Synchronized
     fun sync(ctx: Context) {
         val p = Prefs(ctx)
         compute(ctx)
+        if (!remoteLoaded) {
+            Native.remoteLoad(p.remoteData)
+            remoteLoaded = true
+        }
+        Native.remoteConfigure(p.remoteOn, p.lockOn, p.record)
+        if (p.remoteOn) RemoteServer.start(ctx) else RemoteServer.stop()
         Native.configure(
             p.lockOn, true, p.list().joinToString("\n"),
             exempt.joinToString("\n"), home.joinToString("\n"), always.joinToString("\n")

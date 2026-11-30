@@ -8,6 +8,10 @@ Rust core + a thin Kotlin shell. No Android Studio, not a PWA, no third-party li
 - **Daily usage card** – screen time today (ring), from Android usage access.
 - **Auto-lock card** – optional daily limit (15 min to 12 h). When you pass it, lock mode switches on by itself (once per day).
 - **Security card** – change password, fingerprint on/off.
+- **Remote control card** – optional. Lets another phone running Latch switch this phone's lock mode on, or off with your password. Shows the address to type on the other phone.
+- **Devices card** – phones asking for access appear with Allow / Deny; allowed phones can be revoked any time.
+- **Control another phone card** – add a phone by its address, wait for it to approve you, then Lock / Unlock it from inside the app. No browser or website involved.
+- Every card except the lock switch folds away from its title row (remembered between launches).
 - **Apps card (bottom)** – *Lock these* lists every app with a switch; *Keep open* lists only the unlocked apps, read-only.
 
 Only apps switched on under *Lock these* are locked; every other app stays open.
@@ -29,6 +33,12 @@ Turning lock mode off asks for your password or fingerprint.
 ## Layout
 - `src/` Rust core: `auth` (PBKDF2-HMAC-SHA256, back-off), `guard` (what to lock), `usage` (screen-time maths), `sha256`, `lib.rs` (JNI). `cargo test --lib` runs 23 tests.
 - `android/` Kotlin shell: `MainActivity` (cards), `LockActivity` (lock screen), `GuardService` (accessibility service watching which app opens), `Guardian`, `Prefs`, `Ui`, `Auth`, `Native`.
+
+## Remote control notes
+- Same network only. A phone can't be reached from the internet without a server in between; to use it away from home, put both devices on a VPN such as Tailscale and use the phone's VPN address.
+- Plain HTTP on your LAN (the app allows cleartext for this): use a network you trust. Tokens are random 256-bit values; only their hashes are stored.
+- Turning lock mode off remotely needs token + your password, with the same back-off as the lock screen.
+- Needs the Latch accessibility service running (it keeps the server alive). `cargo test --lib` now runs 32 tests.
 
 ## Limits
 - The lock screen appears just after the app opens (a brief flash is possible); Android has no earlier hook.

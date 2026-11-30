@@ -2,6 +2,9 @@ package com.latch.app
 
 import android.content.Context
 
+/** A phone this one can control. */
+data class Phone(val name: String, val addr: String, val token: String)
+
 /** Small settings store. Only a salted hash of the password is ever kept. */
 class Prefs(ctx: Context) {
     private val sp = ctx.applicationContext.getSharedPreferences("latch", Context.MODE_PRIVATE)
@@ -49,4 +52,27 @@ class Prefs(ctx: Context) {
     var lockedUntil: Long
         get() = sp.getLong("locked_until", 0L)
         set(v) { sp.edit().putLong("locked_until", v).apply() }
+
+    var remoteOn: Boolean
+        get() = sp.getBoolean("remote_on", false)
+        set(v) { sp.edit().putBoolean("remote_on", v).apply() }
+
+    /** Allowed devices (token hashes only), saved from the Rust core. */
+    var remoteData: String
+        get() = sp.getString("remote_data", "") ?: ""
+        set(v) { sp.edit().putString("remote_data", v).apply() }
+
+    fun collapsed(key: String): Boolean = sp.getBoolean("collapsed_$key", false)
+    fun setCollapsed(key: String, v: Boolean) { sp.edit().putBoolean("collapsed_$key", v).apply() }
+
+    /** Other phones this one controls (address + access token). */
+    fun phones(): List<Phone> =
+        (sp.getString("phones", "") ?: "").lines().mapNotNull {
+            val f = it.split('\t')
+            if (f.size >= 3) Phone(f[0], f[1], f[2]) else null
+        }
+
+    fun setPhones(l: List<Phone>) {
+        sp.edit().putString("phones", l.joinToString("\n") { "${it.name}\t${it.addr}\t${it.token}" }).apply()
+    }
 }

@@ -18,6 +18,19 @@ object Native {
     @JvmStatic external fun resetSession()
     @JvmStatic external fun lockedCount(installed: String): Int
 
+    // LAN remote control (request in, response out; sockets live in Kotlin)
+    @JvmStatic external fun remoteConfigure(enabled: Boolean, lockOn: Boolean, record: String)
+    @JvmStatic external fun remoteLoad(data: String)
+    @JvmStatic external fun remoteDump(): String
+    @JvmStatic external fun remoteHandle(raw: String, ip: String, now: Long): String
+    /** -1 nothing, 0 turn lock mode off, 1 turn it on. */
+    @JvmStatic external fun remoteTakeAction(): Int
+    /** "P<TAB>id<TAB>name<TAB>ip" waiting requests, "D<TAB>id<TAB>name<TAB>lastSeenMs" allowed devices. */
+    @JvmStatic external fun remoteList(now: Long): String
+    @JvmStatic external fun remoteApprove(id: String, now: Long): Boolean
+    @JvmStatic external fun remoteDeny(id: String)
+    @JvmStatic external fun remoteRevoke(id: String)
+
     /** events: lines of "pkg<TAB>R|P|S<TAB>millis". */
     @JvmStatic external fun usageTotal(events: String, dayStart: Long, now: Long, exclude: String): Long
     @JvmStatic external fun formatDuration(ms: Long): String

@@ -1,10 +1,17 @@
 package com.latch.app
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -63,6 +70,14 @@ class MainActivity : Activity() {
 
     private var apps: List<AppEntry> = emptyList()
     private val rows = ArrayList<AppRow>()
+    private lateinit var remoteToggle: ToggleView
+    private lateinit var remoteAddr: TextView
+    private lateinit var remoteNote: TextView
+    private lateinit var devBox: LinearLayout
+    private lateinit var phonesBox: LinearLayout
+    private val phoneState = HashMap<String, String>()
+    @Volatile private var connecting = false
+    @Volatile private var cancelConnect = false
     private var usedMs = 0L
     private var showLocked = true
     private var query = ""
@@ -76,6 +91,14 @@ class MainActivity : Activity() {
         override fun run() {
             refreshUsage()
             main.postDelayed(this, 15_000)
+        }
+    }
+
+    private val devTick = object : Runnable {
+        override fun run() {
+            renderDevices()
+            refreshPhones()
+            main.postDelayed(this, 3_000)
         }
     }
 
@@ -107,6 +130,9 @@ class MainActivity : Activity() {
         buildUsageCard().also { col.addView(it, lp()); it.enter(idx++) }
         buildAutoCard().also { col.addView(it, lp()); it.enter(idx++) }
         buildSecurityCard().also { col.addView(it, lp()); it.enter(idx++) }
+        buildRemoteCard().also { col.addView(it, lp()); it.enter(idx++) }
+        buildDevicesCard().also { col.addView(it, lp()); it.enter(idx++) }
+        buildPhonesCard().also { col.addView(it, lp()); it.enter(idx++) }
         buildAppsCard().also { col.addView(it, lp()); it.enter(idx++) }
 
         io.execute {
@@ -126,10 +152,15 @@ class MainActivity : Activity() {
         renderAll(false)
         main.removeCallbacks(tick)
         main.post(tick)
+        main.removeCallbacks(devTick)
+        main.post(devTick)
+        RemoteServer.onChange = { renderAll(true) }
     }
 
     override fun onPause() {
         main.removeCallbacks(tick)
+        main.removeCallbacks(devTick)
+        RemoteServer.onChange = null
         super.onPause()
     }
 
@@ -316,7 +347,7 @@ class MainActivity : Activity() {
         tx.addView(usageBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
         row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(16) })
         c.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        return c
+        return collapsible(c, "usage")
     }
 
     private fun refreshUsage() {
@@ -404,7 +435,7 @@ class MainActivity : Activity() {
         autoBox.addView(limitText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         autoBox.addView(plus, LinearLayout.LayoutParams(dp(48), dp(48)))
         c.addView(autoBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
-        return c
+        return collapsible(c, "auto")
     }
 
     private fun stepBtn(t: String, onClick: () -> Unit): TextView = label(this, t, 26f, Ui.TEXT, true).apply {
@@ -436,7 +467,7 @@ class MainActivity : Activity() {
         c.addView(titleRow(R.drawable.ic_lock, "Security"))
         secBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(secBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-        return c
+        return collapsible(c, "security")
     }
 
     private fun renderSecurity() {
@@ -505,7 +536,7 @@ class MainActivity : Activity() {
         appsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         c.addView(appsBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) })
         renderMode()
-        return c
+        return collapsible(c, "apps")
     }
 
     private fun segment(t: String, onClick: () -> Unit): TextView = label(this, t, 14f, Ui.SUB, true).apply {
@@ -600,6 +631,380 @@ class MainActivity : Activity() {
         countText.text = "$locked locked, ${apps.size - locked} open"
     }
 
+    // ---------- collapsible cards ----------
+
+    /** Moves everything under the title row into a body that the title row can fold away. */
+    private fun collapsible(c: LinearLayout, key: String): LinearLayout {
+        val header = c.getChildAt(0) as LinearLayout
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        while (c.childCount > 1) {
+            val v = c.getChildAt(1)
+            c.removeViewAt(1)
+            body.addView(v)
+        }
+        c.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val chev = iconView(this, R.drawable.ic_chevron, Ui.SUB)
+        header.addView(chev, LinearLayout.LayoutParams(dp(22), dp(22)).apply { leftMargin = dp(8) })
+        applyCollapse(body, chev, prefs.collapsed(key), false)
+        header.isClickable = true
+        header.setOnClickListener {
+            val now = !prefs.collapsed(key)
+            prefs.setCollapsed(key, now)
+            applyCollapse(body, chev, now, true)
+        }
+        return c
+    }
+
+    private fun applyCollapse(body: View, chev: View, collapsed: Boolean, animate: Boolean) {
+        chev.animate().cancel()
+        chev.animate().rotation(if (collapsed) 0f else 90f).setDuration(if (animate) 240L else 0L).start()
+        body.animate().cancel()
+        if (!animate) {
+            body.alpha = 1f
+            body.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            body.visibility = if (collapsed) View.GONE else View.VISIBLE
+            return
+        }
+        if (collapsed) {
+            val from = body.height
+            ValueAnimator.ofInt(from, 0).apply {
+                duration = 260
+                addUpdateListener {
+                    body.layoutParams.height = it.animatedValue as Int
+                    body.requestLayout()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: Animator) {
+                        body.visibility = View.GONE
+                        body.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
+                })
+                start()
+            }
+            body.animate().alpha(0f).setDuration(180).start()
+        } else {
+            val parent = body.parent as View
+            val w = parent.width - parent.paddingLeft - parent.paddingRight
+            body.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            val to = body.measuredHeight
+            body.alpha = 0f
+            body.layoutParams.height = 0
+            body.visibility = View.VISIBLE
+            ValueAnimator.ofInt(0, to).apply {
+                duration = 280
+                addUpdateListener {
+                    body.layoutParams.height = it.animatedValue as Int
+                    body.requestLayout()
+                }
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(a: Animator) {
+                        body.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        body.requestLayout()
+                    }
+                })
+                start()
+            }
+            body.animate().alpha(1f).setDuration(260).start()
+        }
+    }
+
+    // ---------- remote control card ----------
+
+    private fun buildRemoteCard(): View {
+        val c = card()
+        remoteToggle = ToggleView(this)
+        remoteToggle.onToggle = { want ->
+            if (want && !prefs.hasPassword) {
+                toast("Create a password first")
+            } else {
+                prefs.remoteOn = want
+                Guardian.sync(this)
+                renderRemote(true)
+            }
+        }
+        c.addView(titleRow(R.drawable.ic_wifi, "Remote control", remoteToggle))
+        c.addView(
+            label(this, "Let another phone running Latch switch lock mode on or off over the same Wi-Fi. Turning it off also needs your password.", 13f, Ui.SUB),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) }
+        )
+        remoteAddr = label(this, "", 16f, Ui.ACCENT, true).apply {
+            gravity = Gravity.CENTER
+            background = roundRect(this@MainActivity, 0x14FFFFFF, 16)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            isClickable = true
+            setOnClickListener {
+                val a = RemoteServer.address()
+                if (prefs.remoteOn && a != null) {
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Latch address", a))
+                    toast("Address copied")
+                }
+            }
+            pressFx()
+        }
+        c.addView(remoteAddr, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        remoteNote = label(this, "", 12f, Ui.SUB)
+        c.addView(remoteNote, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
+        return collapsible(c, "remote")
+    }
+
+    private fun renderRemote(animate: Boolean) {
+        if (!::remoteToggle.isInitialized) return
+        val on = prefs.remoteOn
+        remoteToggle.set(on, animate)
+        val addr = RemoteServer.address()
+        remoteAddr.text = when {
+            !on -> "Off"
+            addr == null -> "Connect to Wi-Fi to get an address"
+            else -> addr
+        }
+        remoteAddr.alpha = if (on) 1f else 0.5f
+        remoteNote.text = if (on) "Tap the address to copy it. Works on the same Wi-Fi only, and only for phones you allow below."
+        else "Off: nothing is listening on the network."
+    }
+
+    // ---------- devices card ----------
+
+    private fun buildDevicesCard(): View {
+        val c = card()
+        c.addView(titleRow(R.drawable.ic_devices, "Devices"))
+        devBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(devBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        return collapsible(c, "devices")
+    }
+
+    private fun ago(ms: Long): String {
+        if (ms <= 0L) return "Not used yet"
+        val s = (System.currentTimeMillis() - ms) / 1000
+        return when {
+            s < 60 -> "Active just now"
+            s < 3600 -> "Last seen ${s / 60} min ago"
+            s < 86400 -> "Last seen ${s / 3600} h ago"
+            else -> "Last seen ${s / 86400} d ago"
+        }
+    }
+
+    private fun saveDevices() {
+        prefs.remoteData = Native.remoteDump()
+        renderDevices()
+    }
+
+    private fun renderDevices() {
+        if (!::devBox.isInitialized) return
+        val lines = Native.remoteList(System.currentTimeMillis()).lines().filter { it.isNotBlank() }
+        devBox.removeAllViews()
+        if (lines.isEmpty()) {
+            devBox.addView(
+                label(
+                    this,
+                    if (prefs.remoteOn) "No phones yet. On the other phone open Latch, go to Control another phone and add this address."
+                    else "Turn on Remote control, then add this phone's address from Latch on the other phone.",
+                    13f, Ui.SUB
+                ),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+            )
+            return
+        }
+        for (l in lines) {
+            val p = l.split('\t')
+            if (p.size < 4) continue
+            val waiting = p[0] == "P"
+            val id = p[1]
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(9), 0, dp(9))
+            }
+            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            tx.addView(label(this, p[2], 15f, Ui.TEXT, true))
+            tx.addView(label(this, if (waiting) "Wants access  ${p[3]}" else ago(p[3].toLongOrNull() ?: 0L), 12f, if (waiting) Ui.WARN else Ui.SUB))
+            row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (waiting) {
+                row.addView(pill(this, "Deny", false) {
+                    Native.remoteDeny(id)
+                    saveDevices()
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+                row.addView(pill(this, "Allow", true) {
+                    Native.remoteApprove(id, System.currentTimeMillis())
+                    saveDevices()
+                })
+            } else {
+                row.addView(pill(this, "Revoke", false) {
+                    Native.remoteRevoke(id)
+                    saveDevices()
+                })
+            }
+            devBox.addView(row)
+        }
+    }
+
+    // ---------- control another phone ----------
+
+    private fun buildPhonesCard(): View {
+        val c = card()
+        c.addView(titleRow(R.drawable.ic_wifi, "Control another phone"))
+        phonesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        c.addView(phonesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        c.addView(
+            pill(this, "Add a phone", true) { addPhoneSheet() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) }
+        )
+        return collapsible(c, "phones")
+    }
+
+    private fun refreshPhones() {
+        val list = prefs.phones()
+        if (list.isEmpty()) return
+        Thread {
+            val res = HashMap<String, String>()
+            for (p in list) res[p.addr] = RemoteClient.status(p.addr, p.token)
+            main.post {
+                phoneState.clear()
+                phoneState.putAll(res)
+                renderPhones()
+            }
+        }.start()
+    }
+
+    private fun renderPhones() {
+        if (!::phonesBox.isInitialized) return
+        phonesBox.removeAllViews()
+        val list = prefs.phones()
+        if (list.isEmpty()) {
+            phonesBox.addView(label(this, "No phones added. On the other phone turn on Remote control, then add its address here.", 13f, Ui.SUB))
+            return
+        }
+        for (p in list) {
+            val st = phoneState[p.addr] ?: "..."
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = roundRect(this@MainActivity, 0x14FFFFFF, 18)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            val dot = View(this).apply {
+                background = roundRect(this@MainActivity, when (st) { "on" -> Ui.GOOD; "off" -> Ui.SUB; else -> Ui.BAD }, 6)
+            }
+            top.addView(dot, LinearLayout.LayoutParams(dp(10), dp(10)).apply { rightMargin = dp(10) })
+            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            tx.addView(label(this, p.name, 15f, Ui.TEXT, true))
+            val line = when (st) {
+                "on" -> "Lock mode is on"
+                "off" -> "Lock mode is off"
+                "revoked" -> "Access was removed on that phone"
+                "offline" -> "Can't reach it right now"
+                else -> "Checking..."
+            }
+            tx.addView(label(this, "$line  ${p.addr}", 12f, Ui.SUB))
+            top.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            box.addView(top)
+            val btns = LinearLayout(this)
+            val w = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(8) } }
+            btns.addView(pill(this, "Lock", true) { sendLock(p, true, "") }, w())
+            btns.addView(pill(this, "Unlock", false) { unlockSheet(p) }, w())
+            btns.addView(pill(this, "Remove", false) {
+                prefs.setPhones(prefs.phones().filter { it.addr != p.addr })
+                renderPhones()
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            box.addView(btns, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+            phonesBox.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        }
+    }
+
+    private fun sendLock(p: Phone, on: Boolean, password: String, onDone: ((String?) -> Unit)? = null) {
+        Thread {
+            val err = RemoteClient.setLock(p.addr, p.token, on, password)
+            main.post {
+                if (onDone != null) onDone(err)
+                else if (err != null) toast(err)
+                refreshPhones()
+            }
+        }.start()
+    }
+
+    private fun unlockSheet(p: Phone) {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(label(this, "Unlock ${p.name}", 22f, Ui.TEXT, true))
+        box.addView(
+            label(this, "Enter the Latch password of that phone.", 14f, Ui.SUB),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(16) }
+        )
+        val pw = field(this, "Password", true)
+        val err = label(this, "", 13f, Ui.BAD)
+        box.addView(pw, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(err, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        box.addView(pill(this, "Turn lock mode off", true) {
+            val text = pw.text.toString()
+            if (text.isEmpty()) return@pill
+            sendLock(p, false, text) { e ->
+                if (e == null) hideSheet() else {
+                    err.text = e
+                    box.shake()
+                }
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        showSheet(box)
+        pw.requestFocus()
+    }
+
+    private fun addPhoneSheet() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(label(this, "Add a phone", 22f, Ui.TEXT, true))
+        box.addView(
+            label(this, "On the other phone open Latch, switch on Remote control and type the address it shows.", 14f, Ui.SUB),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4); bottomMargin = dp(16) }
+        )
+        val addr = field(this, "Address, e.g. 192.168.1.20", false)
+        val name = field(this, "Name (optional)", false)
+        val status = label(this, "", 13f, Ui.SUB)
+        val gap = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) } }
+        box.addView(addr, gap())
+        box.addView(name, gap())
+        box.addView(status)
+        box.addView(pill(this, "Ask for access", true) {
+            if (connecting) return@pill
+            val a = addr.text.toString().trim()
+            if (a.isEmpty()) {
+                status.text = "Enter the address first."
+                return@pill
+            }
+            val nm = name.text.toString().trim().replace(Regex("[\\t\\r\\n]"), " ").ifEmpty { a }
+            connecting = true
+            cancelConnect = false
+            status.setTextColor(Ui.SUB)
+            status.text = "Asking for access. Approve it in Latch on that phone."
+            Thread {
+                val (id, e) = RemoteClient.requestAccess(a, Build.MODEL ?: "Phone")
+                var token: String? = null
+                var msg = e ?: "The request timed out."
+                if (id != null) {
+                    val end = System.currentTimeMillis() + 120_000
+                    while (System.currentTimeMillis() < end && !cancelConnect) {
+                        Thread.sleep(1500)
+                        val (st, tk, pe) = RemoteClient.poll(a, id)
+                        if (st == "allowed" && tk != null) { token = tk; break }
+                        if (pe != null) { msg = pe; break }
+                        if (st == "denied" || st == "unknown") { msg = "That phone did not approve the request."; break }
+                    }
+                }
+                val got = token
+                main.post {
+                    connecting = false
+                    if (got != null) {
+                        prefs.setPhones(prefs.phones().filter { it.addr != a } + Phone(nm, a, got))
+                        hideSheet()
+                        toast("Phone added")
+                        renderPhones()
+                        refreshPhones()
+                    } else if (!cancelConnect) {
+                        status.setTextColor(Ui.BAD)
+                        status.text = msg
+                    }
+                }
+            }.start()
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12) })
+        showSheet(box)
+        addr.requestFocus()
+    }
+
     // ---------- bottom sheet ----------
 
     private fun showSheet(content: View) {
@@ -629,6 +1034,7 @@ class MainActivity : Activity() {
     }
 
     private fun hideSheet(animate: Boolean = true) {
+        cancelConnect = true
         val s = sheet ?: return
         sheet = null
         sheetPanel = null
@@ -708,6 +1114,9 @@ class MainActivity : Activity() {
         renderUsage(animate)
         renderAuto(animate)
         renderSecurity()
+        renderRemote(animate)
+        renderDevices()
+        renderPhones()
         renderCount()
     }
 }

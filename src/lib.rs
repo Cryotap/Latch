@@ -3,6 +3,7 @@
 
 pub mod auth;
 pub mod guard;
+pub mod remote;
 pub mod sha256;
 pub mod usage;
 
@@ -12,6 +13,12 @@ use jni::JNIEnv;
 use std::sync::Mutex;
 
 static GUARD: Mutex<Option<guard::Guard>> = Mutex::new(None);
+static REMOTE: Mutex<Option<remote::Remote>> = Mutex::new(None);
+
+fn with_remote<T>(f: impl FnOnce(&mut remote::Remote) -> T) -> T {
+    let mut g = REMOTE.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(remote::Remote::default))
+}
 
 fn with_guard<T>(f: impl FnOnce(&mut guard::Guard) -> T) -> T {
     let mut g = GUARD.lock().unwrap_or_else(|e| e.into_inner());
@@ -115,4 +122,61 @@ pub extern "system" fn Java_com_latch_app_Native_formatDuration(mut env: JNIEnv,
 #[no_mangle]
 pub extern "system" fn Java_com_latch_app_Native_autoLockDue(_env: JNIEnv, _c: JClass, used: jlong, limit_min: jint, today: jlong, last_day: jlong) -> jboolean {
     jb(usage::autolock_due(used, limit_min, today, last_day))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteConfigure(mut env: JNIEnv, _c: JClass, enabled: jboolean, lock_on: jboolean, record: JString) {
+    let record = get(&mut env, &record);
+    with_remote(|r| r.set_state(enabled != JNI_FALSE, lock_on != JNI_FALSE, &record));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteLoad(mut env: JNIEnv, _c: JClass, data: JString) {
+    let data = get(&mut env, &data);
+    with_remote(|r| r.load(&data));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteDump(mut env: JNIEnv, _c: JClass) -> jstring {
+    let s = with_remote(|r| r.dump());
+    ret(&mut env, &s)
+}
+
+/// Takes a raw HTTP request, returns the complete HTTP response.
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteHandle(mut env: JNIEnv, _c: JClass, raw: JString, ip: JString, now: jlong) -> jstring {
+    let raw = get(&mut env, &raw);
+    let ip = get(&mut env, &ip);
+    let out = with_remote(|r| r.handle(&raw, &ip, now));
+    ret(&mut env, &out)
+}
+
+/// -1 nothing, 0 turn lock mode off, 1 turn it on.
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteTakeAction(_env: JNIEnv, _c: JClass) -> jint {
+    with_remote(|r| r.take_action())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteList(mut env: JNIEnv, _c: JClass, now: jlong) -> jstring {
+    let s = with_remote(|r| r.list(now));
+    ret(&mut env, &s)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteApprove(mut env: JNIEnv, _c: JClass, id: JString, now: jlong) -> jboolean {
+    let id = get(&mut env, &id);
+    jb(with_remote(|r| r.approve(&id, now)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteDeny(mut env: JNIEnv, _c: JClass, id: JString) {
+    let id = get(&mut env, &id);
+    with_remote(|r| r.deny(&id));
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_latch_app_Native_remoteRevoke(mut env: JNIEnv, _c: JClass, id: JString) {
+    let id = get(&mut env, &id);
+    with_remote(|r| r.revoke(&id));
 }
