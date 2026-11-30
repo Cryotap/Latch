@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Latch</string>
+    <string name="service_description">Latch only watches which app comes to the front so it can show the lock screen. It never reads what is on screen or what you type.</string>
+</resources>

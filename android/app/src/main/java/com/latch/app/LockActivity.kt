@@ -1,0 +1,144 @@
+package com.latch.app
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** Full-screen password / fingerprint prompt shown on top of a locked app. */
+class LockActivity : Activity() {
+    private lateinit var prefs: Prefs
+    private lateinit var pad: LockPad
+    private lateinit var icon: ImageView
+    private lateinit var sub: TextView
+    private var target = ""
+    private var done = false
+    private var bioTried = false
+    private lateinit var content: LinearLayout
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        prefs = Prefs(this)
+        // Keeps the lock screen out of recents thumbnails and screenshots.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+
+        val root = FrameLayout(this)
+        root.background = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFF0B1020.toInt(), 0xFF1B1440.toInt())
+        )
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(28), dp(28), dp(28))
+        }
+        icon = ImageView(this).apply {
+            background = roundRect(this@LockActivity, Ui.CARD2, 22, Ui.HAIR)
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        content.addView(icon, LinearLayout.LayoutParams(dp(84), dp(84)))
+        content.addView(
+            label(this, "Locked", 28f, Ui.TEXT, true).apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) }
+        )
+        sub = label(this, "", 15f, Ui.SUB).apply { gravity = Gravity.CENTER }
+        content.addView(
+            sub,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(26)
+            }
+        )
+        pad = LockPad(this, prefs) { unlocked() }
+        content.addView(pad, LinearLayout.LayoutParams(dp(300), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val notNow = label(this, "Not now", 15f, Ui.SUB).apply {
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            setOnClickListener { goHome() }
+        }
+        content.addView(
+            notNow,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
+        )
+        root.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+        root.watchInsets { l, t, r, bt -> content.setPadding(dp(28) + l, dp(28) + t, dp(28) + r, dp(28) + bt) }
+        content.enter(0)
+        load(intent)
+    }
+
+    private fun load(i: Intent?) {
+        target = i?.getStringExtra("pkg") ?: ""
+        var name = "this app"
+        try {
+            val pm = packageManager
+            name = pm.getApplicationLabel(pm.getApplicationInfo(target, 0)).toString()
+            icon.clearColorFilter()
+            icon.setImageDrawable(pm.getApplicationIcon(target))
+        } catch (e: Exception) {
+            icon.setImageResource(R.drawable.ic_lock)
+            icon.setColorFilter(Ui.ACCENT)
+        }
+        sub.text = "Enter your password to open $name"
+        bioTried = false
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        setIntent(i)
+        load(i)
+        if (!done) startBioOnce()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startBioOnce()
+    }
+
+    private fun startBioOnce() {
+        if (bioTried) return
+        bioTried = true
+        if (prefs.biometric) pad.startBio("Unlock", "Touch the fingerprint sensor") else pad.focusInput()
+    }
+
+    private fun unlocked() {
+        done = true
+        Native.markUnlocked(target)
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+    }
+
+    private fun goHome() {
+        done = true
+        val h = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(h)
+        finish()
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        goHome()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the lock screen any other way (Home, recents) ends it; the fingerprint dialog is not "leaving".
+        if (!isChangingConfigurations && !done && !pad.bioActive) {
+            pad.release()
+            finish()
+        }
+    }
+
+    override fun onDestroy() {
+        pad.release()
+        super.onDestroy()
+    }
+}
