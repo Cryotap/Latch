@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private var drawer: FrameLayout? = null
     private var drawerPanel: LinearLayout? = null
     private var tutorialView: View? = null
+    private val setupRows = arrayOfNulls<View>(3)
     private val sectionNames = listOf("Home", "Apps", "Remote", "Security")
     private val sectionIcons = listOf(R.drawable.ic_home, R.drawable.ic_apps, R.drawable.ic_wifi, R.drawable.ic_shield)
     @Volatile private var connecting = false
@@ -290,6 +291,7 @@ class MainActivity : Activity() {
             tx.addView(label(this, st.second, 12f, Ui.SUB))
             row.addView(tx, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(12) })
             if (!st.third) row.addView(iconView(this, R.drawable.ic_chevron, Ui.SUB), LinearLayout.LayoutParams(dp(22), dp(22)))
+            setupRows[i] = row
             setupCard.addView(row)
         }
     }
@@ -1152,15 +1154,47 @@ class MainActivity : Activity() {
         s.animate().alpha(0f).setDuration(200).withEndAction { root.removeView(s) }.start()
     }
 
-    // ---------- tutorial ----------
+    // ---------- guided walkthrough ----------
+
+    private fun guideSteps(): List<GuideStep> = listOf(
+        GuideStep(
+            "Let's get Latch working", "This guide walks you through it for real. Each step highlights the control to use and moves on by itself when you've done it. You can close it any time and replay it from the menu under How to use.",
+            0, primary = "Start"
+        ),
+        GuideStep(
+            "Create your password", "Tap the glowing row, type a password twice and tap Save. You'll need it to open locked apps and to turn Lock mode off.",
+            0, { setupRows[0] }, { prefs.hasPassword }
+        ),
+        GuideStep(
+            "Turn on the Latch service", "Tap the glowing row. In Accessibility, open Latch and switch it on. Latch only sees which app opens, never what's on screen.\n\nIf the switch is greyed out: phone Settings > Apps > Latch > menu (three dots) > Allow restricted settings, then try again. Come back here afterwards.",
+            0, { setupRows[1] }, { Guardian.serviceEnabled(this) }
+        ),
+        GuideStep(
+            "Allow usage access (optional)", "Tap the glowing row, pick Latch and switch on Permit usage access. This shows your daily screen time and powers Auto-lock. Skip it if you don't need those.",
+            0, { setupRows[2] }, { Guardian.usageAccess(this) }
+        ),
+        GuideStep(
+            "Choose the apps to lock", "Switch on each app you want protected, for example your browser or messages. Apps left off stay open. The Keep open tab shows the ones that aren't locked.",
+            1, { appsBox }, { prefs.list().isNotEmpty() }, { setTab(true) }
+        ),
+        GuideStep(
+            "Turn on Lock mode", "Tap the glowing switch. Your chosen apps now ask for your password.",
+            0, { lockToggle }, { prefs.lockOn }
+        ),
+        GuideStep(
+            "You're protected", "Open one of your locked apps to see the lock screen. To turn Lock mode off, open Latch, enter your password and flip the switch.\n\nExtras: Auto-lock on Home turns Lock mode on after a daily screen-time limit. Remote in the menu lets another phone with Latch lock or unlock this one.",
+            0, primary = "Finish"
+        )
+    )
 
     private fun showTutorial() {
         if (tutorialView != null) return
-        val v = Tutorial(this) { closeTutorial() }.build()
-        v.alpha = 0f
-        root.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        v.animate().alpha(1f).setDuration(300).start()
-        tutorialView = v
+        val g = Guide(this, guideSteps(), { s -> if (s != section) showSection(s, true) }, { intArrayOf(insetL, insetT, insetR, insetB) }) { closeTutorial() }
+        g.alpha = 0f
+        root.addView(g, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        g.animate().alpha(1f).setDuration(250).start()
+        tutorialView = g
+        g.start()
     }
 
     private fun closeTutorial() {

@@ -4,7 +4,7 @@ Lock your apps behind a password, only while **Lock mode** is on.
 Rust core + a thin Kotlin shell. No Android Studio, not a PWA, no third-party libraries in the APK.
 
 ## What it does
-The burger menu switches between **Home** (lock mode, usage, auto-lock), **Apps**, **Remote** (remote control, devices, control another phone) and **Security**. A short tutorial runs on first open and is always available under *How to use*.
+The burger menu switches between **Home** (lock mode, usage, auto-lock), **Apps**, **Remote** (remote control, devices, control another phone) and **Security**. A hands-on guide runs on first open (and under *How to use*): it highlights the real control for each step — create password, turn on the service, allow usage access, pick apps, turn on Lock mode — and moves on when you have done it.
 
 - **Lock mode card** – one switch. Off: nothing is touched. On: protected apps need your password.
 - **Daily usage card** – screen time today (ring), from Android usage access.
